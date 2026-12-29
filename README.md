@@ -1,82 +1,45 @@
-## DUM-E: Robotic Arm + Computer Vision + LLM
+# DUM-E
 
-DUM-E is a small robotic arm system that combines computer vision (homography + object detection), a control server for the arm, and LLM-based reasoning for planning actions from images and user input.
+A robotic arm you talk to. Ask it to do something, and it looks at the table, works out the next move, and does it. Named after Tony Stark's robot.
 
-### Repo layout
-- **`final/`**: End-to-end task runner with Groq LLM and a speech interface.
-- **`backend/`**: WebSocket server that captures a frame, runs CV pipeline, and returns a processed image + object centers.
-- **`arm_control_server.py`**: Flask server exposing endpoints to control the robotic arm via inverse kinematics and serial.
-- **`arm/`, `Camera/`, `ObjectDetection/`, `Joint/`**: Supporting modules and experiments (CV, detection, joint control, utilities).
-- **`ServoControl/`, `ServoTest/`**: Arduino sketches.
+Built at Hack the North 2025 by Daniel Ganjali, [jindal013](https://github.com/jindal013), [pekachoo](https://github.com/pekachoo) and [Epic-Eric](https://github.com/Epic-Eric). This is a fork of the [team repo](https://github.com/pekachoo/htn-DUM-E).
 
-See also module docs: [`backend/README.md`](backend/README.md), [`final/README.md`](final/README.md).
+## How it works
 
-### Requirements
-- **Python**: 3.10+ recommended
-- **OS**: macOS or Linux
-- **Hardware**: USB-connected Arduino/arm on a serial port, and a webcam
+1. It records your voice and transcribes it with Whisper (on Groq).
+2. A webcam looks down at the table. OpenCV finds the objects and converts their pixel positions to centimeters.
+3. Llama 4 Maverick (on Groq) gets the image, the object positions and your request, and picks one action.
+4. A Flask server works out the joint angles with inverse kinematics and sends them to the Arduino.
+5. It looks again and repeats until the job is done.
 
-If using macOS and `PyAudio`, install PortAudio first:
+The arm can grab, move and hold things, and also wave, shake hands, nod yes and shake its head no.
+
+## Run it
+
+You need the arm connected over USB, a webcam and a [Groq](https://groq.com) API key. The two parts pin different package versions, so give each its own virtual environment.
+
+Start the arm server on the machine connected to the arm. Set the serial port in `arm_control_server.py` first.
+
 ```bash
-brew install portaudio
+pip install -r arm_requirements.txt
+python arm_control_server.py
 ```
 
-### Installation
-Create a virtual environment and install dependencies from all modules:
+Then start the voice interface. Set `arm_server_url` at the top of `final/main.py` to the arm server's address.
+
 ```bash
-cd /Users/dganjali/GitHub/DUM-E
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -U pip
-pip install -r requirements.txt \
-            -r backend/requirements.txt \
-            -r arm_requirements.txt \
-            -r Joint/requirements.txt
+pip install -r requirements.txt mediapipe
+export groq_api_key=your_key
+python final/main.py
 ```
 
-### Environment variables
-Set your Groq API key (note both casings are used in code; setting both avoids surprises):
-```bash
-export GROQ_API_KEY="YOUR_KEY_HERE"
-export groq_api_key="$GROQ_API_KEY"
-```
+On macOS, run `brew install portaudio` before installing the requirements.
 
-### How to run
-- **Start the Arm Control Server (Flask)**
-  ```bash
-  python arm_control_server.py
-  ```
-  - Default host/port: `http://0.0.0.0:5000`
-  - Endpoints: `POST /arm_control`, `GET /arm_status`, `GET /health`
-  - The serial device path is set in the file. Update it if needed (e.g., `/dev/serial/by-id/...`).
-  - Quick test:
-    ```bash
-    curl -X POST http://localhost:5000/arm_control \
-      -H 'Content-Type: application/json' \
-      -d '{"action":"move_to_idle"}'
-    ```
+## Files
 
-- **Start the CV WebSocket backend**
-  ```bash
-  python backend/app.py
-  ```
-  - WebSocket URL: `ws://localhost:5000`
-  - Returns base64 JPEG with boxes and detected object centers. See [`backend/README.md`](backend/README.md) for a minimal client.
-
-- **Run the end-to-end system (speech interface)**
-  ```bash
-  python final/main.py
-  ```
-  - The script records speech, transcribes via Groq Whisper, captures a scene with detection, asks the Groq model for the next action, and sends it to the arm server.
-  - Ensure the Arm Control Server is running and reachable at the URL configured near the top of `final/main.py`.
-
-### Troubleshooting
-- **Camera not found**: Try different camera IDs (0, 1, 2). Close other apps using the camera.
-- **Cannot connect to arm**: Verify the serial device path in `arm_control_server.py` and that your user has permission to access the serial port.
-- **Groq errors or no response**: Confirm `GROQ_API_KEY`/`groq_api_key` are exported in the same shell as your Python process.
-- **PyAudio installation issues (macOS)**: `brew install portaudio`, then reinstall `PyAudio` inside the venv.
-- **Module import errors**: Run from the repo root with the virtualenv activated so relative imports resolve.
-
-### Notes
-- The `final/` and `backend/` directories each contain additional documentation and may represent slightly different flows (speech vs. simple CLI or WebSocket). Prefer the code in your branch as the source of truth if documentation differs.
-- This project requires a real arm connected over USB serial to perform motions. If you do not have hardware, you can still run the CV and LLM planning loops without sending actions.
+- `final/`: the voice interface, vision and planning
+- `arm_control_server.py`, `pi_to_arduino.py`: arm control and inverse kinematics
+- `ServoControl/`: Arduino sketch
+- `backend/`: a WebSocket server that returns the camera image with detected objects
+- `Joint/`: controls the arm by tracking your hand
+- `arm/`, `Camera/`, `ObjectDetection/`: earlier experiments
